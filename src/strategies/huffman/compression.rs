@@ -1,6 +1,5 @@
 use crate::strategies::huffman::{MAGIC_NUMBER, Node, NodeKind, VERSION};
 
-
 pub fn compress(data: &str) -> Result<Vec<u8>, &'static str> {
     
     let data_len = match u64::try_from(data.len()) {
@@ -45,7 +44,7 @@ pub fn compress(data: &str) -> Result<Vec<u8>, &'static str> {
     };
 
     // Compressione testo
-    let (payload, total_bits  ) = match convert_to_bytes(&codes, &data) {
+    let (payload, valid_bits  ) = match convert_to_bytes(&codes, &data) {
         Ok((a, b)) => (a, b),
         Err(err) => {
             println!("Error compressing data: {}", err);
@@ -54,7 +53,7 @@ pub fn compress(data: &str) -> Result<Vec<u8>, &'static str> {
     };
 
     // Creazione header
-    let header = serialize_header(Some((tree_size, total_bits, data_len)));
+    let header = serialize_header(Some((tree_size, valid_bits, data_len)));
     
     let output = build_compressed_file(&header, Some((serialized_tree, &payload)));
 
@@ -147,7 +146,7 @@ fn convert_to_bytes(codes: &std::collections::HashMap<char, String>, data: &str)
     let mut bytes = Vec::new();
     let mut current_byte = 0u8;
     let mut bit_count = 0;
-    let mut total_bits = 0;
+    let mut valid_bits = 0;
 
     for c in data.chars() {
         if let Some(code) = codes.get(&c) {
@@ -156,7 +155,7 @@ fn convert_to_bytes(codes: &std::collections::HashMap<char, String>, data: &str)
                     current_byte |= 1 << (7 - bit_count);
                 }
                 bit_count += 1;
-                total_bits += 1;
+                valid_bits += 1;
 
                 if bit_count == 8 {
                     bytes.push(current_byte);
@@ -173,7 +172,7 @@ fn convert_to_bytes(codes: &std::collections::HashMap<char, String>, data: &str)
         bytes.push(current_byte);
     }
 
-    match u64::try_from(total_bits) {
+    match u64::try_from(valid_bits) {
         Ok(size) => Ok((bytes, size)),
         Err(_) => Err("BYTES_CONVERSION_ERR")
     }

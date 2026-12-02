@@ -34,44 +34,23 @@ fn do_work(input_file: &str, output_file: &str, operation: &str, algorithm: &str
     
     if operation == "compress" {
 
-        do_compression(alg, input_file, output_file);
+        match alg.do_compression(input_file, output_file) {
+            Ok(()) => (),
+            Err(err) => {
+                println!("Error during compression: {}", err);
+                std::process::exit(1);
+            }
+        }
 
     } else if operation == "decompress" {
         
-        do_decompression(alg, input_file, output_file);
+        match alg.do_decompression(input_file, output_file) {
+            Ok(()) => (),
+            Err(err) => {
+                println!("Error during decompression: {}", err);
+                std::process::exit(1);
+            }
+        }
     }
 
-}
-
-fn do_compression(alg: CompressionContext, input_file: &str, output_file: &str) {
-
-    let data = files::reader::read_file(input_file).unwrap_or_else(|err| {
-        println!("Error reading file: {}, {}", input_file, err);
-        std::process::exit(1);
-    });
-
-    match alg.compress(&data) {
-        Ok(compressed) => 
-            files::writer::write_file(output_file, compressed).unwrap_or_else(|_| {
-            println!("Error writing to file: {}", output_file);
-            std::process::exit(1);
-        }),
-        Err(msg) => println!("Error {}", msg)
-    }
-}
-
-fn do_decompression(alg: CompressionContext, input_file: &str, output_file: &str) {
-    let data = files::reader::read_file_vec(input_file).unwrap_or_else(|err| {
-        println!("Error reading file: {}, {}", input_file, err);
-        std::process::exit(1);
-    });
-
-    match alg.decompress(&data) {
-        Ok(decompressed) => 
-            files::writer::write_file_str(output_file, decompressed).unwrap_or_else(|_| {
-            println!("Error writing to file: {}", output_file);
-            std::process::exit(1);
-        }),
-        Err(msg) => println!("Error {}", msg)
-    }
 }

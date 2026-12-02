@@ -1,6 +1,4 @@
-use std::f32::consts::E;
-
-use crate::strategies::huffman::{HEADER_LENGTH, HEADER_LENGTH_U64, MAGIC_NUMBER, MAGIC_NUMBER_SIZE, Node, NodeKind, ORIGINAL_SIZE_START_OFFSET, TREE_START_OFFSET, VALID_BITS_START_OFFSET, VERSION};
+use crate::strategies::huffman::{HEADER_LENGTH, HEADER_LENGTH_U64, MAGIC_NUMBER, MAGIC_NUMBER_SIZE, Node, NodeKind, ORIGINAL_SIZE_START_OFFSET, TREE_START_OFFSET, VALID_BITS_START_OFFSET};
 
 pub fn decompress(data: &[u8]) -> Result<String, &'static str> {
 
@@ -26,7 +24,18 @@ pub fn decompress(data: &[u8]) -> Result<String, &'static str> {
         Ok(t) => t,
         Err(msg) => return Err(msg)
     };
-    Ok(String::from("prova"))
+
+    let tree_usize = usize::try_from(tree_size).map_err(|_| "TREE_SIZE_CONVERSION_ERROR")?;
+    let offset = tree_usize.checked_add(HEADER_LENGTH).ok_or("OFFSET_NOT_VALID")?;
+
+    let body = match data.get(offset ..) {
+        Some(b) => b,
+        None => return Err("BODY_NOT_FOUND")
+    };
+
+    let text = convert_to_string(&tree, body, valid_bits, original_size)?;
+
+    Ok(text)
 }
 
 fn deserialize_header(
@@ -133,15 +142,72 @@ fn deserialize_tree(data: &[u8], tree_size: u64) -> Result<Node, &'static str> {
 
 fn extract_serialized_tree(tree_size: u64, data: &[u8]) -> Result<&[u8], &'static str> {
 
-    let o = tree_size.checked_add(HEADER_LENGTH_U64).ok_or("OFFSET_NOT_VALID")?;
-    let offset = match usize::try_from(o) {
-        Ok(o2) => o2,
-        Err(_) => return Err("OFFSET_NOT_VALID")
-    };
+    let offset_u64 = tree_size.checked_add(HEADER_LENGTH_U64).ok_or("OFFSET_NOT_VALID")?;
+    let offset = usize::try_from(offset_u64).map_err(|_| "OFFSET_CONVERSION_ERROR")?;
 
     if offset > data.len() {
         return Err("TREE_TOO_SMALL")
     }
 
     Ok(&data[HEADER_LENGTH .. offset])
+}
+
+fn convert_to_string(tree: &Node, data: &[u8], valid_bits: u64, original_size: u64) -> Result<String, &'static str> {
+    fn _convert_to_string(tree: &Node, data: &[u8], valid_bits: u64) -> String {
+        let mut result = String::new();
+        let mut current_node = tree;
+        let mut bit_index = 0;
+        let total_bits = valid_bits as usize;
+
+        for byte in data {
+            for i in 0..8 {
+                if bit_index >= total_bits {
+                    break;
+                }
+
+                let bit = (byte >> (7 - i)) & 1;
+
+                current_node = match &current_node.kind {
+                    NodeKind::Internal(left, right) => {
+                        if bit == 0 {
+                            left
+                        } else {
+                            right
+                        }
+                    }
+                    NodeKind::Leaf(c) => {
+                        result.push(*c);
+                        current_node = tree;
+                        if bit == 0 {
+                            match &current_node.kind {
+                                NodeKind::Internal(left, _) => left,
+                                _ => return result,
+                            }
+                        } else {
+                            match &current_node.kind {
+                                NodeKind::Internal(_, right) => right,
+                                _ => return result,
+                            }
+                        }
+                    }
+                };
+
+                bit_index += 1;
+            }
+        }
+
+        // Handle the case where the last character is a leaf node
+        if let NodeKind::Leaf(c) = &current_node.kind {
+            result.push(*c);
+        }
+
+        result
+    }
+
+    let result = _convert_to_string(tree, data, valid_bits);
+    let result_len_u64 = u64::try_from(result.len()).map_err(|_| "RESULT_LENGTH_CONVERSION_ERROR")?;
+    if result_len_u64 != original_size {
+        return Err("DECOMPRESSED_DATA_SIZE_MISMATCH");
+    }
+    Ok(result)
 }
