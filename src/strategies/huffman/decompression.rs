@@ -159,6 +159,27 @@ fn convert_to_string(tree: &Node, data: &[u8], valid_bits: u64, original_size: u
         let mut bit_index = 0;
         let total_bits = valid_bits as usize;
 
+        if let NodeKind::Leaf(c) = &tree.kind {
+            for byte in data {
+                for i in 0..8 {
+                    if bit_index >= total_bits {
+                        break;
+                    }
+
+                    let bit = (byte >> (7 - i)) & 1;
+
+                    if bit != 0 {
+                        return result;
+                    }
+
+                    result.push(*c);
+                    bit_index += 1;
+                }
+            }
+
+            return result;
+        }
+
         for byte in data {
             for i in 0..8 {
                 if bit_index >= total_bits {
@@ -169,27 +190,14 @@ fn convert_to_string(tree: &Node, data: &[u8], valid_bits: u64, original_size: u
 
                 current_node = match &current_node.kind {
                     NodeKind::Internal(left, right) => {
-                        if bit == 0 {
-                            left
-                        } else {
-                            right
-                        }
+                        if bit == 0 { left } else { right }
                     }
-                    NodeKind::Leaf(c) => {
-                        result.push(*c);
-                        current_node = tree;
-                        if bit == 0 {
-                            match &current_node.kind {
-                                NodeKind::Internal(left, _) => left,
-                                _ => return result,
-                            }
-                        } else {
-                            match &current_node.kind {
-                                NodeKind::Internal(_, right) => right,
-                                _ => return result,
-                            }
-                        }
-                    }
+                    NodeKind::Leaf(_) => return result,
+                };
+
+                if let NodeKind::Leaf(c) = &current_node.kind {
+                    result.push(*c);
+                    current_node = tree;
                 };
 
                 bit_index += 1;
@@ -206,8 +214,91 @@ fn convert_to_string(tree: &Node, data: &[u8], valid_bits: u64, original_size: u
 
     let result = _convert_to_string(tree, data, valid_bits);
     let result_len_u64 = u64::try_from(result.len()).map_err(|_| "RESULT_LENGTH_CONVERSION_ERROR")?;
+    println!("Decompressed data length: {}, Original size: {}", result_len_u64, original_size);
     if result_len_u64 != original_size {
         return Err("DECOMPRESSED_DATA_SIZE_MISMATCH");
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod decompression_tests {
+    use super::*;
+
+    #[test]
+    fn decompress_empty_input() {
+        let result = decompress(&[]);
+        assert_eq!(result, Err("HEADER_LENGTH_NOT_VALID"));
+    }
+
+    // TODO vanno messi i test per il decompress di huffman, non per rle, MAGIC NUMBER etc
+    #[test]
+    fn decompress_single_character() {
+        let result = decompress(&[1, b'A']);
+        assert_eq!(result.unwrap(), "A");
+    }
+
+    #[test]
+    fn decompress_repeated_characters() {
+        let result = decompress(&[
+            3, b'A',
+            2, b'B',
+            4, b'C'
+        ]);
+
+        assert_eq!(result.unwrap(), "AAABBCCCC");
+    }
+
+    #[test]
+    fn decompress_unicode_characters() {
+        let compressed = [
+            1, 0xC3,
+            1, 0xA8,
+            1, 0xC3,
+            1, 0xA8,
+            1, 0xC3,
+            1, 0xA8
+        ];
+
+        let result = decompress(&compressed);
+        assert_eq!(result.unwrap(), "èèè");
+    }
+
+    #[test]
+    fn decompress_odd_length_input() {
+        let result = decompress(&[1, b'A', 2]);
+
+        assert_eq!(result, Err("INVALID_RLE_DATA"));
+    }
+
+    #[test]
+    fn decompress_zero_count() {
+        let result = decompress(&[0, b'A']);
+
+        assert_eq!(result, Err("INVALID_RLE_DATA"));
+    }
+
+    #[test]
+    fn decompress_invalid_utf8() {
+        let result = decompress(&[1, 0xFF]);
+
+        assert_eq!(result, Err("INVALID_UTF8_DATA"));
+    }
+
+    #[test]
+    fn decompress_255_repeated_bytes() {
+        let result = decompress(&[255, b'A']);
+
+        assert_eq!(result.unwrap(), "A".repeat(255));
+    }
+
+    #[test]
+    fn decompress_256_repeated_bytes() {
+        let result = decompress(&[
+            255, b'A',
+            1, b'A'
+        ]);
+
+        assert_eq!(result.unwrap(), "A".repeat(256));
+    }
 }
