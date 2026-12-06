@@ -1,15 +1,6 @@
+use std::fmt::Display;
+
 use crate::files;
-
-impl From<String> for CompressionContext {
-    fn from(alg: String) -> Self {
-        match alg.to_lowercase().as_str() {
-            "rle" => CompressionContext::new(rle::compression::compress, rle::decompression::decompress),
-            "huffman" => CompressionContext::new(huffman::compression::compress, huffman::decompression::decompress),
-            _ => std::process::exit(1)
-
-        }
-    }
-}
 
 type CompressionStrategy = fn(input_file: &str) -> Result<Vec<u8>, &'static str>;
 type DecompressionStrategy = fn(input_file: &[u8]) -> Result<String, &'static str>;
@@ -20,11 +11,20 @@ pub mod huffman;
 pub struct CompressionContext {
     compression_strategy: CompressionStrategy,
     decompression_strategy: DecompressionStrategy,
+    display_strategy: &'static str,
 }
 
+impl Display for CompressionContext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.display_strategy)
+    }
+}
 impl CompressionContext {
-    pub fn new(compression_strategy: CompressionStrategy, decompression_strategy: DecompressionStrategy) -> Self {
-        CompressionContext { compression_strategy, decompression_strategy }
+    pub fn new(compression_strategy: CompressionStrategy
+        , decompression_strategy: DecompressionStrategy
+        , display_strategy: &'static str
+    ) -> Self {
+        CompressionContext { compression_strategy, decompression_strategy, display_strategy }
     }
 
     pub fn do_compression(&self, input_file: &str, output_file: &str) -> Result<(), &'static str> {
@@ -72,6 +72,6 @@ impl CompressionContext {
     }
 
     fn decompress(&self, input_file: &[u8]) -> Result<String, &'static str> {
-        ((self.decompression_strategy))(input_file)
+        (self.decompression_strategy)(input_file)
     }
 }
