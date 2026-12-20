@@ -42,17 +42,18 @@ fn deserialize_header(
     data: &[u8]
 ) -> Result<(u8, u64, u64, u64), &'static str> {
 
+    // FIXME: Check if the data length is at least HEADER_LENGTH before accessing slices, what happend with the below checks?
     if HEADER_LENGTH > data.len() {
         return Err("HEADER_LENGTH_NOT_VALID")
     }
     
-    let magic_number: &[u8] = &data[0 ..=MAGIC_NUMBER_SIZE];
+    let magic_number: &[u8] = &data[0 ..MAGIC_NUMBER_SIZE];
 
     if magic_number != MAGIC_NUMBER {
         return Err("MAGIC_NUMBER_NOT_VALID")
     }
 
-    let version: u8 = match data[MAGIC_NUMBER_SIZE + 1 ..= MAGIC_NUMBER_SIZE +1].try_into() {
+    let version: u8 = match data[MAGIC_NUMBER_SIZE ..= MAGIC_NUMBER_SIZE].try_into() {
         Ok(size) => u8::from_le_bytes(size),
         Err(_) => return Err("VERSION_ERROR")
     };
@@ -225,80 +226,72 @@ fn convert_to_string(tree: &Node, data: &[u8], valid_bits: u64, original_size: u
 mod decompression_tests {
     use super::*;
 
-    /*#[test]
+    #[test]
     fn decompress_empty_input() {
         let result = decompress(&[]);
         assert_eq!(result, Err("HEADER_LENGTH_NOT_VALID"));
     }
 
-    // TODO vanno messi i test per il decompress di huffman, non per rle, MAGIC NUMBER etc
     #[test]
-    fn decompress_single_character() {
-        let result = decompress(&[1, b'A']);
-        assert_eq!(result.unwrap(), "A");
+    fn decompress_invalid_magic_number() {
+        let data = [
+            0, 0, 0, 0, // MAGIC_NUMBER
+            1, // VERSION (invalid)
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0];
+        let result = decompress(&data);
+        assert_eq!(result, Err("MAGIC_NUMBER_NOT_VALID"));
     }
 
     #[test]
-    fn decompress_repeated_characters() {
-        let result = decompress(&[
-            3, b'A',
-            2, b'B',
-            4, b'C'
-        ]);
-
-        assert_eq!(result.unwrap(), "AAABBCCCC");
+    fn decompress_empty_text() {
+        let data = [
+            77, 65, 78, 85, // MAGIC_NUMBER
+            1, // VERSION (invalid)
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0];
+        let result = decompress(&data);
+        assert_eq!(result, Ok(String::from("")));
     }
 
     #[test]
-    fn decompress_unicode_characters() {
-        let compressed = [
-            1, 0xC3,
-            1, 0xA8,
-            1, 0xC3,
-            1, 0xA8,
-            1, 0xC3,
-            1, 0xA8
-        ];
-
-        let result = decompress(&compressed);
-        assert_eq!(result.unwrap(), "èèè");
+    fn decompress_wrong_original_size() {
+        let data = [
+            77, 65, 78, 85, // MAGIC_NUMBER
+            1, // VERSION (invalid)
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1];
+        let result = decompress(&data);
+        assert_eq!(result, Err("ORIGINAL_SIZE_NOT_VALID"));
     }
 
     #[test]
-    fn decompress_odd_length_input() {
-        let result = decompress(&[1, b'A', 2]);
-
-        assert_eq!(result, Err("INVALID_RLE_DATA"));
+    fn decompress_invalid_tree_size() {
+        let data = [
+            77, 65, 78, 85, // MAGIC_NUMBER
+            1, // VERSION (invalid)
+            0, 0, 0, 0, 0, 0, 0, 1,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 1];
+        let result = decompress(&data);
+        assert_eq!(result, Err("SERIALIZED_TREE_RECOVERY_ERROR"));
     }
 
     #[test]
-    fn decompress_zero_count() {
-        let result = decompress(&[0, b'A']);
-
-        assert_eq!(result, Err("INVALID_RLE_DATA"));
+    fn decompress_invalid_tree_data() {
+        let data = [
+            77, 65, 78, 85, // MAGIC_NUMBER
+            1, // VERSION (invalid)
+            8, 0, 0, 0, 0, 0, 0, 0,
+            14, 0, 0, 0, 0, 0, 0, 0,
+            9, 0, 0, 0, 0, 0, 0, 0, 
+            1, 0, 67, 1, 0, 66, 0, 65, 254, 128]; // Invalid tree data
+        let result: Result<String, &str> = decompress(&data);
+        assert_eq!(result, Ok("AAABBCCCC".to_string()));
     }
 
-    #[test]
-    fn decompress_invalid_utf8() {
-        let result = decompress(&[1, 0xFF]);
-
-        assert_eq!(result, Err("INVALID_UTF8_DATA"));
-    }
-
-    #[test]
-    fn decompress_255_repeated_bytes() {
-        let result = decompress(&[255, b'A']);
-
-        assert_eq!(result.unwrap(), "A".repeat(255));
-    }
-
-    #[test]
-    fn decompress_256_repeated_bytes() {
-        let result = decompress(&[
-            255, b'A',
-            1, b'A'
-        ]);
-
-        assert_eq!(result.unwrap(), "A".repeat(256));
-    }*/
+    // [77, 65, 78, 85, 1, 8, 0, 0, 0, 0, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0, 1, 0, 67, 1, 0, 66, 0, 65, 254, 128]
 }
